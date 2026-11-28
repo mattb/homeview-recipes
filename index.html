@@ -1,0 +1,31 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><style> :root{color-scheme:light dark;font-family:system-ui,sans-serif}body{max-width:760px;margin:0 auto;padding:32px 24px;line-height:1.55}h1{font-family:Georgia,serif;font-size:clamp(2rem,6vw,3.5rem);line-height:1.08;margin:.5em 0}h2{margin-top:1.5em;border-bottom:1px solid #8885;padding-bottom:.3em}li{padding:.35em 0}img{max-width:100%;border-radius:12px}textarea{width:100%;box-sizing:border-box;font:14px monospace;min-height:280px}button,input{font:inherit;padding:.6em;margin:.3em 0}input{width:100%;box-sizing:border-box}nav{font-size:.9rem}summary{cursor:pointer}label{display:block}a{color:inherit}</style><title>HomeView Recipes</title></head><body><nav><a href="./">HomeView Recipes</a> · <a href="turkey-orzo.html">Static soup example</a></nav><main id="recipe"></main><p id="error" role="alert"></p><details id="editor"><summary>Edit recipe / generate link</summary><p>Paste a schema.org Recipe JSON object. Links contain the entire recipe; no server stores it.</p><label for="json">Recipe JSON</label><textarea id="json" spellcheck="false"></textarea><button id="generate">Generate recipe link</button><label for="url">Shareable URL</label><input id="url" readonly><button id="copy">Copy link</button><p id="status" role="status"></p></details><script>
+"use strict";
+const example={"@context":"https://schema.org","@type":"Recipe","name":"Spicy Turkey and Orzo Soup","description":"A warming turkey penicillin soup with blended vegetables, Calabrian chili and lemon.","recipeYield":"3 generous servings","prepTime":"PT10M","cookTime":"PT40M","totalTime":"PT50M","recipeIngredient":["2 tbsp unsalted butter","1 sweet onion, chopped","2 carrots, chopped","2 celery stalks, chopped","3 garlic cloves, chopped","1–2 tsp Calabrian chili paste","2 bay leaves","2 sprigs fresh thyme","½ tsp black pepper","6 cups chicken broth","2 oz Parmesan rind","4 oz (113 g) dry orzo","1½ cups cooked turkey, shredded","½ lemon, juiced","Salt to taste","Grated Parmesan, parsley and olive oil to serve"],"recipeInstructions":[{"@type":"HowToStep","text":"Melt butter in a soup pot over medium heat. Add onion, carrots and celery and cook for 5–7 minutes, stirring occasionally."},{"@type":"HowToStep","text":"Add garlic and Calabrian chili paste and stir for 1 minute."},{"@type":"HowToStep","text":"Add broth, bay leaves, thyme, pepper and Parmesan rind. Bring to a boil, then reduce to a simmer for 20 minutes or until the vegetables are tender."},{"@type":"HowToStep","text":"Remove bay leaves, thyme stems and Parmesan rind. Blend the vegetables and broth until smooth using an immersion blender."},{"@type":"HowToStep","text":"Return to a gentle simmer. Add orzo and cook for 8–10 minutes or according to package directions, stirring frequently."},{"@type":"HowToStep","text":"Add turkey during the final 3 minutes and heat through to 165°F. Add extra broth if necessary."},{"@type":"HowToStep","text":"Remove from heat, stir in lemon juice and season to taste. Serve with Parmesan, parsley and a drizzle of olive oil."}]};
+const $=id=>document.getElementById(id);
+function normalize(raw){
+ if(!raw||typeof raw!=="object"||typeof raw.name!=="string"||!raw.name.trim())throw Error("A recipe needs a name.");
+ const strings=(a)=>{if(!Array.isArray(a)||!a.length||a.some(x=>typeof x!=="string"||!x.trim()))throw Error("Ingredients must be a nonempty array of strings.");return a;};
+ const steps=a=>{if(!Array.isArray(a)||!a.length)throw Error("Instructions must be a nonempty array.");return a.flatMap(x=>{if(typeof x==="object"&&x&&Array.isArray(x.itemListElement))return steps(x.itemListElement);const t=typeof x==="string"?x:x?.text;if(typeof t!=="string"||!t.trim())throw Error("Each instruction needs text.");return [{"@type":"HowToStep",text:t}];});};
+ const out={"@context":"https://schema.org","@type":"Recipe",name:raw.name,recipeIngredient:strings(raw.recipeIngredient),recipeInstructions:steps(raw.recipeInstructions)};
+ for(const k of ["description","recipeYield","prepTime","cookTime","totalTime"])if(typeof raw[k]==="string")out[k]=raw[k];
+ const img=Array.isArray(raw.image)?raw.image[0]:raw.image;
+ if(typeof img==="string"){const u=new URL(img);if(u.protocol==="https:")out.image=u.href;}
+ return out;
+}
+function add(parent,tag,txt){const el=document.createElement(tag);if(txt!==undefined)el.textContent=txt;parent.append(el);return el;}
+function render(r){
+ document.title=r.name;const main=$("recipe");main.replaceChildren();add(main,"h1",r.name);
+ if(r.description)add(main,"p",r.description);
+ const duration=s=>{const m=/^PT(?:(\d+)H)?(?:(\d+)M)?$/.exec(s||"");return m?[m[1]&&m[1]+" hr",m[2]&&m[2]+" min"].filter(Boolean).join(" "):s;};
+ add(main,"p",[r.recipeYield,duration(r.totalTime)].filter(Boolean).join(" · "));
+ if(r.image){const img=add(main,"img");img.src=r.image;img.alt=r.name;img.referrerPolicy="no-referrer";}
+ add(main,"h2","Ingredients");const ul=add(main,"ul");r.recipeIngredient.forEach(x=>add(ul,"li",x));
+ add(main,"h2","Instructions");const ol=add(main,"ol");r.recipeInstructions.forEach(x=>add(ol,"li",x.text));
+ let ld=$("recipe-data");if(!ld){ld=document.createElement("script");ld.type="application/ld+json";ld.id="recipe-data";document.head.append(ld);}ld.textContent=JSON.stringify(r);
+ $("json").value=JSON.stringify(r,null,2);
+ const u=new URL(location.pathname,location.href);u.searchParams.set("recipe",JSON.stringify(r));$("url").value=u.href;
+}
+try{const p=new URLSearchParams(location.search).get("recipe");render(normalize(p===null?example:JSON.parse(p)));}catch(e){$("error").textContent=e.message;$("editor").open=true;$("json").value=JSON.stringify(example,null,2);}
+$("generate").onclick=()=>{try{const r=normalize(JSON.parse($("json").value));const u=new URL(location.pathname,location.href);u.searchParams.set("recipe",JSON.stringify(r));location.assign(u.href);}catch(e){$("status").textContent=e.message;}};
+$("copy").onclick=async()=>{try{await navigator.clipboard.writeText($("url").value);$("status").textContent="Copied.";}catch(e){$("url").select();$("status").textContent="Select and copy the URL manually.";}};
+</script></body></html>
